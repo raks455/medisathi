@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -69,6 +70,17 @@ class Settings(BaseSettings):
     EMBEDDING_DIMENSIONS: int = 384
     EMBEDDING_CACHE_DIR: str | None = None       # default: the system temp folder
     ASSISTANT_WARM_UP: bool = True               # load the embedding model at startup
+
+    # Keys pasted into a dashboard often bring spaces, a line break or
+    # quotes along; the providers then answer "key not valid".
+    @field_validator("GEMINI_API_KEY", "GROQ_API_KEY", "BREVO_API_KEY",
+                     "EMAIL_SENDER_ADDRESS", mode="before")
+    @classmethod
+    def _clean_pasted_value(cls, v):
+        if isinstance(v, str):
+            v = v.strip().strip("\"'").strip()
+            return v or None
+        return v
 
     class Config:
         env_file = ".env"
