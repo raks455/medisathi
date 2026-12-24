@@ -18,6 +18,7 @@ from app.infrastructure.scheduler.reminder_scheduler import reminder_loop
 from app.config import settings
 from app.infrastructure.database.models.revoked_token import RevokedTokenModel  # noqa
 from app.infrastructure.database.models.user import UserModel  # noqa
+from app.infrastructure.database.models.password_reset import PasswordResetCodeModel  # noqa
 from app.infrastructure.database.models.medication import (  # noqa
     MedicationModel, MedicationScheduleModel, MedicationInventoryModel, DoseLogModel,
     MedicationPhotoModel,

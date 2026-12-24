@@ -23,6 +23,11 @@ class UserModel(Base):
     language: Mapped[str] = mapped_column(
         String(5), nullable=False, default="en", server_default="en"
     )
+    # Set when the password is changed or reset; tokens issued before it stop
+    # working. Added by run_startup_migrations() on existing databases.
+    password_changed_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     HEALTH_RECORD_MAX_FILE_MB: int = 10
     HEALTH_RECORD_QUOTA_MB: int = 200            # per user, all folders together
 
+    # Password reset codes, sent by email through Brevo's API (free plan:
+    # 300 emails a day). Render's free plan blocks SMTP, so no plain SMTP.
+    # Without a key, "Forgot password" answers 503.
+    BREVO_API_KEY: str | None = None
+    EMAIL_SENDER_ADDRESS: str | None = None      # must be a verified sender in Brevo
+    EMAIL_SENDER_NAME: str = "MediSathi"
+    PASSWORD_RESET_CODE_MINUTES: int = 15        # how long a code works
+    PASSWORD_RESET_MAX_ATTEMPTS: int = 5         # wrong codes before it stops working
+    PASSWORD_RESET_RESEND_SECONDS: int = 60      # a new code is sent at most this often
+
     # Medicine information assistant: answers from trusted documents (RAG).
     # Gemini answers; Groq is tried when Gemini is unavailable. Both have free tiers.
     GEMINI_API_KEY: str | None = None

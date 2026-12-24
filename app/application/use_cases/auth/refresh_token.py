@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 from app.application.dto.auth_dto import TokenResponse
+from app.application.use_cases.auth.password_reset import token_predates_password_change
 
 class RefreshTokenUseCase:
     def __init__(self, user_repo, token_service, revoked_repo,
@@ -25,6 +26,8 @@ class RefreshTokenUseCase:
         user = await self.user_repo.get_by_id(user_id)
         if not user or not user.is_active:
             raise ValueError("Invalid refresh token")
+        if token_predates_password_change(payload, user):
+            raise ValueError("Password was changed. Please sign in again.")
 
         # rotation: the old refresh token can't be used again
         await self.revoked_repo.revoke(

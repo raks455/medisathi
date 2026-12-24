@@ -19,6 +19,12 @@ from app.infrastructure.database.repositories.dose_log_repository import SQLAlch
 from app.infrastructure.database.repositories.device_token_repository import SQLAlchemyDeviceTokenRepository
 from app.infrastructure.database.repositories.notification_repository import SQLAlchemyNotificationRepository
 from app.infrastructure.notifications.push_notifier import FCMPushNotifier
+from app.infrastructure.email.brevo_email_service import BrevoEmailService
+from app.infrastructure.database.repositories.password_reset_repository import SQLAlchemyPasswordResetRepository
+from app.application.use_cases.auth.password_reset import (
+    ChangePasswordUseCase, RequestPasswordResetUseCase, ResetPasswordUseCase,
+    token_predates_password_change,
+)
 
 bearer_scheme = HTTPBearer()
 optional_bearer = HTTPBearer(auto_error=False)
@@ -80,9 +86,50 @@ async def get_current_user(
     if not payload or await revoked_repo.is_revoked(payload["jti"]):
         raise unauthorized
     user = await user_repo.get_by_id(UUID(payload["sub"]))
-    if not user or not user.is_active:
+    if not user or not user.is_active or token_predates_password_change(payload, user):
         raise unauthorized
     return user
+
+
+# ---- forgot / reset / change password ----
+
+def get_email_service() -> BrevoEmailService:
+    return BrevoEmailService(settings.BREVO_API_KEY, settings.EMAIL_SENDER_ADDRESS,
+                             settings.EMAIL_SENDER_NAME)
+
+
+def get_password_reset_repository(session: AsyncSession = Depends(get_db)):
+    return SQLAlchemyPasswordResetRepository(session)
+
+
+def get_request_password_reset_use_case(
+    user_repo=Depends(get_user_repository),
+    reset_repo=Depends(get_password_reset_repository),
+    email=Depends(get_email_service),
+) -> RequestPasswordResetUseCase:
+    return RequestPasswordResetUseCase(
+        user_repo, reset_repo, email, settings.SECRET_KEY,
+        code_minutes=settings.PASSWORD_RESET_CODE_MINUTES,
+        resend_seconds=settings.PASSWORD_RESET_RESEND_SECONDS,
+    )
+
+
+def get_reset_password_use_case(
+    user_repo=Depends(get_user_repository),
+    reset_repo=Depends(get_password_reset_repository),
+    password_service=Depends(get_password_service),
+) -> ResetPasswordUseCase:
+    return ResetPasswordUseCase(user_repo, reset_repo, password_service,
+                                settings.SECRET_KEY,
+                                max_attempts=settings.PASSWORD_RESET_MAX_ATTEMPTS)
+
+
+def get_change_password_use_case(
+    user_repo=Depends(get_user_repository),
+    password_service=Depends(get_password_service),
+    token_service=Depends(get_token_service),
+) -> ChangePasswordUseCase:
+    return ChangePasswordUseCase(user_repo, password_service, token_service)
 
 
 def get_firebase_verifier() -> FirebaseTokenVerifier:

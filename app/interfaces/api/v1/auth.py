@@ -8,7 +8,17 @@ from app.interfaces.api.deps import get_register_use_case, get_login_use_case, g
 from app.application.use_cases.auth.refresh_token import RefreshTokenUseCase
 from app.application.use_cases.auth.google_login import GoogleLoginUseCase
 from firebase_admin import auth as fb_auth, credentials
-from fastapi import APIRouter, HTTPException
+from app.application.dto.auth_dto import (
+    ChangePasswordRequest, ForgotPasswordRequest, MessageResponse, ResetPasswordRequest,
+)
+from app.application.interfaces.email_service import EmailNotConfiguredError, EmailSendError
+from app.application.use_cases.auth.password_reset import (
+    ChangePasswordUseCase, RequestPasswordResetUseCase, ResetPasswordUseCase,
+)
+from app.interfaces.api.deps import (
+    get_change_password_use_case, get_current_user,
+    get_request_password_reset_use_case, get_reset_password_use_case,
+)
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -85,3 +95,59 @@ async def google_login(
             detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Email a password reset code",
+)
+async def forgot_password(
+    data: ForgotPasswordRequest,
+    use_case: RequestPasswordResetUseCase = Depends(get_request_password_reset_use_case),
+):
+    try:
+        await use_case.execute(data.email)
+    except EmailNotConfiguredError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Password reset is not available right now")
+    except EmailSendError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Could not send the email. Please try again later.")
+    # The same answer whether or not the email has an account.
+    return MessageResponse(
+        message="If an account uses this email, a reset code has been sent to it."
+    )
+
+
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Set a new password with the emailed code",
+)
+async def reset_password(
+    data: ResetPasswordRequest,
+    use_case: ResetPasswordUseCase = Depends(get_reset_password_use_case),
+):
+    try:
+        await use_case.execute(data.email, data.code, data.new_password)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/change-password",
+    response_model=TokenResponse,
+    summary="Change the password (signs out other phones)",
+)
+async def change_password(
+    data: ChangePasswordRequest,
+    user=Depends(get_current_user),
+    use_case: ChangePasswordUseCase = Depends(get_change_password_use_case),
+):
+    try:
+        return await use_case.execute(user, data.current_password, data.new_password)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))

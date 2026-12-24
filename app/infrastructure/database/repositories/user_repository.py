@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,15 @@ class SQLAlchemyUserRepository(UserRepository):
         )
         await self.session.commit()
 
+    async def update_password(self, user_id: UUID, hashed_password: str,
+                              changed_at: datetime) -> None:
+        await self.session.execute(
+            update(UserModel).where(UserModel.id == user_id).values(
+                hashed_password=hashed_password, password_changed_at=changed_at,
+            )
+        )
+        await self.session.commit()
+
     async def get_language(self, user_id: UUID) -> str:
         result = await self.session.execute(
             select(UserModel.language).where(UserModel.id == user_id)
@@ -63,6 +73,7 @@ class SQLAlchemyUserRepository(UserRepository):
             hashed_password=model.hashed_password,
             is_active=model.is_active,
             language=model.language or "en",
+            password_changed_at=model.password_changed_at,
             created_at=model.created_at,
             updated_at=model.updated_at,
         )
