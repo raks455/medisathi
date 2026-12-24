@@ -122,7 +122,19 @@ class ResetPasswordUseCase:
         self.max_attempts = max_attempts
         self.now = now
 
+    async def verify(self, email: str, code: str) -> None:
+        """Checks the code without using it up, so the app can ask for the
+        new password on the next screen. A wrong code still counts as a try."""
+        await self._check(email, code)
+
     async def execute(self, email: str, code: str, new_password: str) -> None:
+        user = await self._check(email, code)
+        await self.user_repo.update_password(
+            user.id, self.password_service.hash_password(new_password), self.now(),
+        )
+        await self.reset_repo.delete(user.id)
+
+    async def _check(self, email: str, code: str) -> User:
         user = await self.user_repo.get_by_email(email.strip().lower())
         if user is None or not user.is_active:
             raise ValueError(INVALID_CODE)
@@ -143,10 +155,7 @@ class ResetPasswordUseCase:
                 await self.reset_repo.delete(user.id)
                 raise ValueError(TOO_MANY_ATTEMPTS)
             raise ValueError(INVALID_CODE)
-        await self.user_repo.update_password(
-            user.id, self.password_service.hash_password(new_password), self.now(),
-        )
-        await self.reset_repo.delete(user.id)
+        return user
 
 
 class ChangePasswordUseCase:

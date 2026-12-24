@@ -10,6 +10,7 @@ from app.application.use_cases.auth.google_login import GoogleLoginUseCase
 from firebase_admin import auth as fb_auth, credentials
 from app.application.dto.auth_dto import (
     ChangePasswordRequest, ForgotPasswordRequest, MessageResponse, ResetPasswordRequest,
+    VerifyResetCodeRequest,
 )
 from app.application.interfaces.email_service import EmailNotConfiguredError, EmailSendError
 from app.application.use_cases.auth.password_reset import (
@@ -119,6 +120,22 @@ async def forgot_password(
     return MessageResponse(
         message="If an account uses this email, a reset code has been sent to it."
     )
+
+
+@router.post(
+    "/verify-reset-code",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Check the emailed code before asking for the new password",
+)
+async def verify_reset_code(
+    data: VerifyResetCodeRequest,
+    use_case: ResetPasswordUseCase = Depends(get_reset_password_use_case),
+):
+    try:
+        await use_case.verify(data.email, data.code)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

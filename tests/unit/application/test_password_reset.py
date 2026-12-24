@@ -221,3 +221,26 @@ def test_tokens_from_before_a_password_change_stop_working():
     same_second = int(T0.timestamp())
     assert token_predates_password_change({"iat": before}, user)
     assert not token_predates_password_change({"iat": same_second}, user)
+
+
+def test_verifying_the_code_does_not_use_it_up():
+    user, resets, email, _, request, reset = setup()
+    run(request.execute(user.email))
+    code = email.last_code()
+    run(reset.verify(user.email, code))
+    assert user.hashed_password == "hashed:old-password"   # nothing changed yet
+    assert user.id in resets.codes
+    run(reset.execute(user.email, code, "new-password"))
+    assert user.hashed_password == "hashed:new-password"
+
+
+def test_wrong_codes_while_verifying_count_as_tries():
+    user, resets, email, _, request, reset = setup()
+    run(request.execute(user.email))
+    wrong = "000000" if email.last_code() != "000000" else "111111"
+    for _ in range(4):
+        with pytest.raises(ValueError, match=re.escape(INVALID_CODE)):
+            run(reset.verify(user.email, wrong))
+    with pytest.raises(ValueError, match=re.escape(TOO_MANY_ATTEMPTS)):
+        run(reset.verify(user.email, wrong))
+    assert user.id not in resets.codes
