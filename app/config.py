@@ -39,6 +39,24 @@ class Settings(BaseSettings):
     HEALTH_RECORD_MAX_FILE_MB: int = 10
     HEALTH_RECORD_QUOTA_MB: int = 200            # per user, all folders together
 
+    # Medicine information assistant: answers from trusted documents (RAG).
+    # Gemini answers; Groq is tried when Gemini is unavailable. Both have free tiers.
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-3.5-flash"
+    GEMINI_FALLBACK_MODEL: str | None = "gemini-3.5-flash-lite"   # when the main one is overloaded
+    GROQ_API_KEY: str | None = None              # fallback; leave empty to use Gemini only
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    ASSISTANT_MAX_SEARCHES: int = 4              # tool-call rounds per question
+    ASSISTANT_SEARCH_RESULTS: int = 5            # passages per search
+    ASSISTANT_MIN_SIMILARITY: float = 0.6        # weaker matches are not shown to the model (bge scores unrelated text ~0.55)
+    ASSISTANT_DAILY_QUESTION_LIMIT: int = 30     # per user per 24 hours (each costs an LLM call)
+    # Local embedding model (ONNX, ~70 MB, downloaded on first use).
+    # Changing it means re-importing every document.
+    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDING_DIMENSIONS: int = 384
+    EMBEDDING_CACHE_DIR: str | None = None       # default: the system temp folder
+    ASSISTANT_WARM_UP: bool = True               # load the embedding model at startup
+
     class Config:
         env_file = ".env"
         case_sensitive = True

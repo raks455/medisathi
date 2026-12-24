@@ -151,3 +151,83 @@ def get_feedback_repository(session: AsyncSession = Depends(get_db)):
 
 def get_user_profile_repository(session: AsyncSession = Depends(get_db)):
     return SQLAlchemyUserProfileRepository(session)
+
+
+# ---- medicine information assistant ----
+
+from app.application.use_cases.assistant.ask_medicine_question import AskMedicineQuestionUseCase  # noqa: E402
+from app.infrastructure.database.pgvector import KnowledgeBaseStatus  # noqa: E402
+from app.infrastructure.database.repositories.medicine_knowledge_repository import (  # noqa: E402
+    SQLAlchemyAssistantUsageRepository, SQLAlchemyMedicineKnowledgeRepository,
+)
+from app.infrastructure.embeddings.fastembed_service import FastEmbedService  # noqa: E402
+
+_embedder: FastEmbedService | None = None
+_llm_clients: dict = {}
+
+
+def get_embedding_service() -> FastEmbedService:
+    """One model in memory for the whole process."""
+    global _embedder
+    if _embedder is None:
+        _embedder = FastEmbedService(
+            settings.EMBEDDING_MODEL, settings.EMBEDDING_DIMENSIONS, settings.EMBEDDING_CACHE_DIR,
+        )
+    return _embedder
+
+
+def _llm_client(provider: str):
+    """One client (and connection pool) per provider for the whole process."""
+    if provider not in _llm_clients:
+        if provider == "gemini":
+            from google import genai
+            _llm_clients[provider] = genai.Client(api_key=settings.GEMINI_API_KEY)
+        else:
+            import groq
+            _llm_clients[provider] = groq.AsyncGroq(api_key=settings.GROQ_API_KEY)
+    return _llm_clients[provider]
+
+
+def _medicine_assistant(session: AsyncSession):
+    """Gemini first, then Groq; only providers with a key are used."""
+    from app.infrastructure.llm.fallback_assistant import FallbackMedicineAssistant
+    common = dict(
+        knowledge=SQLAlchemyMedicineKnowledgeRepository(session),
+        embedder=get_embedding_service(),
+        max_searches=settings.ASSISTANT_MAX_SEARCHES,
+        search_results=settings.ASSISTANT_SEARCH_RESULTS,
+        min_similarity=settings.ASSISTANT_MIN_SIMILARITY,
+    )
+    assistants = []
+    if settings.GEMINI_API_KEY:
+        from app.infrastructure.llm.gemini_medicine_assistant import GeminiMedicineAssistant
+        assistants.append(("Gemini", GeminiMedicineAssistant(
+            client=_llm_client("gemini"), model=settings.GEMINI_MODEL,
+            fallback_model=settings.GEMINI_FALLBACK_MODEL, **common,
+        )))
+    if settings.GROQ_API_KEY:
+        from app.infrastructure.llm.groq_medicine_assistant import GroqMedicineAssistant
+        assistants.append(("Groq", GroqMedicineAssistant(
+            client=_llm_client("groq"), model=settings.GROQ_MODEL, **common,
+        )))
+    if not assistants:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The medicine assistant is not set up on this server yet.",
+        )
+    return FallbackMedicineAssistant(assistants)
+
+
+def get_ask_medicine_question_use_case(
+    session: AsyncSession = Depends(get_db),
+) -> AskMedicineQuestionUseCase:
+    if not KnowledgeBaseStatus.ready:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The medicine assistant is not available on this server yet.",
+        )
+    return AskMedicineQuestionUseCase(
+        assistant=_medicine_assistant(session),
+        usage=SQLAlchemyAssistantUsageRepository(session),
+        daily_limit=settings.ASSISTANT_DAILY_QUESTION_LIMIT,
+    )
