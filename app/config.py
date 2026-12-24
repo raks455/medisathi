@@ -3,6 +3,9 @@ from functools import lru_cache
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+    # Local .env only: the production (Neon) database, for importing the
+    # assistant's documents into it. The server itself never uses it.
+    NEON_DATABASE_URL: str | None = None
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
